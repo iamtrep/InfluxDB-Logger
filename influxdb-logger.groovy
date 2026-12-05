@@ -1571,8 +1571,9 @@ private Integer spoolLines() {
 /**
  *  replaySpool()
  *
- *  Post the next lines of the head segment. Live events go first, and replay runs at a fixed pace, so
- *  several loggers recovering together stay inside the server's write limits.
+ *  Post the rest of the head segment. Live events go first, and replay runs at a fixed pace, so
+ *  several loggers recovering together stay inside the server's write limits. The batch size doesn't
+ *  apply: it caps live posts, and a segment is already a bounded post. A rejected post halves it.
  **/
 void replaySpool() {
     if (!spoolPending() || state.postingHeld) {
@@ -1610,7 +1611,7 @@ void replaySpool() {
     }
 
     Integer offset = state.spoolOffset ?: 0
-    Integer limit = state.replayLimit ?: settings.prefBatchSizeLimit
+    Integer limit = state.replayLimit ?: segment.lines.size()
     List lines = segment.lines.subList(offset, Math.min(offset + limit, segment.lines.size()))
     state.replayPost = timeNow
     asynchttpPost('handleReplayResponse', postParameters(lines.toArray().join('\n')),
