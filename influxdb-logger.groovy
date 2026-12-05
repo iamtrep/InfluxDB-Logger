@@ -1316,6 +1316,13 @@ private void clearRetry() {
  **/
 void handleInfluxResponse(hubResponse, closure) {
     Double elapsed = (closure) ? (now() - closure.postTime) / 1000 : 0
+
+    // The hub holds a 429 or 503 for its Retry-After before resending, so a post given up on (failsafe) can still
+    // answer. The head of the queue belongs to the newer post by then: this answer must not change it.
+    if (closure?.postTime != null && state.lastPost != null && (closure.postTime as Long) != (state.lastPost as Long)) {
+        logger("Ignoring the answer to a post given up on, sent ${elapsed} seconds ago - Status: ${hubResponse.status}", logWarn)
+        return
+    }
     Integer postCount = state.postCount
     Integer loggerQueueSize
 
@@ -1741,7 +1748,10 @@ void spoolWatchdog() {
     if (state.replayPost && timeNow - state.replayPost >= 90000) {
         state.remove("replayPost")
     }
-    if (state.loggerQueue.size() && (!state.lastPost || timeNow - state.lastPost >= RETRY_MAX_SECONDS * 1000)) {
+    // A post the hub holds for a long Retry-After is still alive, and a retry waits for the time the server asked for
+    Long quietMs = state.postCount ? (RETRY_AFTER_MAX_SECONDS + 120) * 1000L : RETRY_MAX_SECONDS * 1000L
+    Boolean retryWaiting = state.retryUntil && timeNow < state.retryUntil
+    if (state.loggerQueue.size() && !retryWaiting && (!state.lastPost || timeNow - state.lastPost >= quietMs)) {
         writeQueuedDataToInfluxDb()
     }
     if (spoolPending()) {
